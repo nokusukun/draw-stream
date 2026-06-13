@@ -162,6 +162,7 @@
           <div class="tile"><span class="k">State</span><span class="v" id="tState">—</span></div>
           <div class="tile"><span class="k">Channel</span><span class="v" id="tChan">—</span></div>
           <div class="tile"><span class="k">Client RTT</span><span class="v sig" id="tRtt">—<small>ms</small></span></div>
+          <div class="tile"><span class="k">Send gap</span><span class="v" id="tSendGap">—<small>ms</small></span><span class="sub">iPad send evenness</span></div>
         </div>
       </section>
     </div>
@@ -277,6 +278,10 @@ function renderConn(c) {
   $("tState").textContent = c.state || "—";
   $("tChan").innerHTML = c.channelOpen ? '<span style="color:var(--signal)">open</span>' : "closed";
   $("tRtt").innerHTML = (typeof c.rtt === "number" ? c.rtt.toFixed(1) : "—") + "<small>ms</small>";
+  const sg = c.sendGap;
+  const sgEl = $("tSendGap");
+  sgEl.innerHTML = (typeof sg === "number" ? Math.round(sg) : "—") + "<small>ms</small>";
+  sgEl.className = "v" + (typeof sg === "number" && sg > 40 ? " warn" : "");
 }
 function renderStats(s) {
   if (!s) return;

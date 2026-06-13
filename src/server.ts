@@ -38,6 +38,7 @@ export class DrawStreamServer {
   private connState: ConnState = "new";
   private channelOpen = false;
   private lastRtt: number | null = null;
+  private lastSendGap: number | null = null; // client-reported max send gap (ms)
   private lastLossAt = -1;
 
   private clientHtml = "";
@@ -75,7 +76,12 @@ export class DrawStreamServer {
   }
 
   private connObject() {
-    return { state: this.connState, channelOpen: this.channelOpen, rtt: this.lastRtt };
+    return {
+      state: this.connState,
+      channelOpen: this.channelOpen,
+      rtt: this.lastRtt,
+      sendGap: this.lastSendGap,
+    };
   }
 
   async start(): Promise<void> {
@@ -279,6 +285,7 @@ export class DrawStreamServer {
       await s.close();
       this.channelOpen = false;
       this.lastRtt = null;
+      this.lastSendGap = null;
       this.log("info", `session closed (${reason})`);
       this.broadcastConn();
     }
@@ -300,6 +307,17 @@ export class DrawStreamServer {
         if (typeof msg.value === "number" && isFinite(msg.value)) {
           this.lastRtt = msg.value;
           this.broadcastConn();
+        }
+        break;
+      case "sendgap":
+        // How evenly the iPad sent over the last second. Compare to arrivalMax in
+        // the --debug line: client small + server large == the network is bunching.
+        if (typeof msg.value === "number" && isFinite(msg.value)) {
+          this.lastSendGap = msg.value;
+          this.broadcastConn();
+          if (this.cfg.debug) {
+            console.log(`[client] max send gap = ${msg.value.toFixed(1)}ms (server arrivalMax is in the debug line)`);
+          }
         }
         break;
     }

@@ -341,7 +341,7 @@ function wireChannel(channel) {
   dc = channel; dc.binaryType = "arraybuffer";
   dc.onopen = () => {
     setState("streaming", "streaming"); hideScrim();
-    seq = 0; redundant = [];
+    seq = 0; redundant = []; lastSendT = 0; maxSendGap = 0;
     clearInterval(rttTimer); rttTimer = setInterval(pingRtt, 1000); pingRtt();
   };
   dc.onclose = () => { setState("failed", "channel closed"); clearInterval(rttTimer); };
@@ -406,6 +406,7 @@ const scratchDv = new DataView(scratch);
 const scratchU8 = new Uint8Array(scratch);
 let redundant = []; // previous batch, resent for loss recovery
 const REDUNDANT_CAP = 16;
+let lastSendT = 0, maxSendGap = 0; // client-side send-evenness diagnostic
 
 function writeChunk(chunk, tBase) {
   scratchDv.setUint8(0, KIND_INPUT); scratchDv.setUint8(1, chunk.length);
@@ -426,6 +427,10 @@ function writeChunk(chunk, tBase) {
 function encodeAndSend(samples) {
   if (!dc || dc.readyState !== "open" || samples.length === 0) return;
   const tBase = performance.now();
+  // Track how evenly WE send. If this stays small (~8ms) while the server's
+  // arrivalMax is ~100ms, the stall is in the network, not in either runtime.
+  if (lastSendT) { const g = tBase - lastSendT; if (g > maxSendGap) maxSendGap = g; }
+  lastSendT = tBase;
   // Resend the previous batch alongside the new one. The server dedups by seq, so
   // a single dropped datagram (the ~300ms Wi-Fi power-save burst) is transparently
   // recovered by the next one — no visible pen jump. Cost: a few extra bytes.
@@ -570,6 +575,9 @@ setInterval(() => {
   const now = performance.now(); const dt = (now - rateLast) / 1000;
   $("roRate").innerHTML = Math.round(rateCount / dt) + "<small>smp/s</small>";
   rateCount = 0; rateLast = now;
+  // Report client send-evenness so the server/dashboard can compare it to arrivalMax.
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "sendgap", value: maxSendGap }));
+  maxSendGap = 0;
 }, 1000);
 
 // ── Settings UI ───────────────────────────────────────────────────────────────
