@@ -174,9 +174,9 @@
           <div class="tile"><span class="k">Packets</span><span class="v" id="tPkt">0<small>/s</small></span></div>
           <div class="tile"><span class="k">Samples</span><span class="v" id="tSamp">0<small>/s</small></span></div>
           <div class="tile"><span class="k">Injected</span><span class="v sig" id="tInj">0<small>/s</small></span></div>
-          <div class="tile"><span class="k">Drop rate</span><span class="v" id="tDrop">0.0<small>%</small></span></div>
+          <div class="tile"><span class="k">Loss (jumps)</span><span class="v" id="tLoss">0.0<small>%</small></span><span class="sub" id="tLossSub">0 gaps/s</span></div>
           <div class="tile"><span class="k">Inj latency</span><span class="v" id="tLat">0.00<small>ms</small></span><span class="sub" id="tLatMax">max 0.00</span></div>
-          <div class="tile"><span class="k">Total inj</span><span class="v" id="tTot">0</span></div>
+          <div class="tile"><span class="k">Arrival max</span><span class="v" id="tArr">0<small>ms</small></span><span class="sub">stall between pkts</span></div>
         </div>
         <div class="spark"><span class="k">Pkt/s</span><canvas id="spPkt"></canvas><span class="v" id="spPktV">0</span></div>
         <div class="spark"><span class="k">Lat ms</span><canvas id="spLat"></canvas><span class="v" id="spLatV">0.00</span></div>
@@ -283,11 +283,12 @@ function renderStats(s) {
   $("tPkt").innerHTML = Math.round(s.packetsPerSec) + "<small>/s</small>";
   $("tSamp").innerHTML = Math.round(s.samplesPerSec) + "<small>/s</small>";
   $("tInj").innerHTML = Math.round(s.injectedPerSec) + "<small>/s</small>";
-  const drop = s.dropRate * 100;
-  const dEl = $("tDrop"); dEl.innerHTML = drop.toFixed(1) + "<small>%</small>"; dEl.className = "v" + (drop > 1 ? " warn" : "");
+  const loss = (s.lossRate || 0) * 100;
+  const lossEl = $("tLoss"); lossEl.innerHTML = loss.toFixed(2) + "<small>%</small>"; lossEl.className = "v" + (loss > 0.1 ? " warn" : "");
+  $("tLossSub").textContent = `${Math.round(s.gapEventsPerSec || 0)} gaps/s`;
   const lEl = $("tLat"); lEl.innerHTML = s.injectLatencyMs.toFixed(2) + "<small>ms</small>"; lEl.className = "v" + (s.injectLatencyMs > 8 ? " warn" : " sig");
   $("tLatMax").textContent = "max " + s.injectMaxMs.toFixed(2);
-  $("tTot").textContent = s.totalInjected.toLocaleString();
+  const arr = s.maxArrivalGapMs || 0; const aEl = $("tArr"); aEl.innerHTML = Math.round(arr) + "<small>ms</small>"; aEl.className = "v" + (arr > 120 ? " warn" : "");
   pushSpark(spkPkt, s.packetsPerSec); $("spPktV").textContent = Math.round(s.packetsPerSec) + "/s";
   pushSpark(spkLat, s.injectLatencyMs); $("spLatV").textContent = s.injectLatencyMs.toFixed(2);
 }

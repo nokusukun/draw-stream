@@ -41,11 +41,15 @@ export class Pipeline {
   private curX: number; // current cursor pixel position (relative mode)
   private curY: number;
 
+  private lastArrival = -1; // ms of the previous datagram (for stall detection)
+
   constructor(
     private readonly backend: InputBackend,
     displays: DisplayInfo[],
     private readonly stats: Stats,
     private readonly now: () => number,
+    /** Fired on a forward sequence gap (a visible jump): gap size + arrival time. */
+    private readonly onLoss?: (gap: number, atMs: number) => void,
   ) {
     this.displays = displays;
     const d = this.activeDisplay();
@@ -88,6 +92,7 @@ export class Pipeline {
   resetSequence(): void {
     this.lastSeq = -1;
     this.havePrev = false;
+    this.lastArrival = -1;
   }
 
   /**
@@ -96,12 +101,25 @@ export class Pipeline {
    */
   onInput(samples: InputSample[], receiptNow: number): void {
     this.stats.packet(samples.length);
+    // Stall detection: how long since the previous datagram arrived?
+    if (this.lastArrival >= 0) this.stats.arrival(receiptNow - this.lastArrival);
+    this.lastArrival = receiptNow;
+
     const out: PenSample[] = [];
     for (const s of samples) {
       // Drop anything not strictly newer than what we've already accepted.
       if (s.seq <= this.lastSeq) {
         this.stats.dropped(1);
         continue;
+      }
+      // A forward jump means the in-between samples never arrived (real loss) —
+      // this is what makes the pen visibly skip. Out-of-order arrivals that fill
+      // the gap later are then counted as drops above (slight over-count, but the
+      // gap is exactly the visible-jump signal we want).
+      if (this.lastSeq >= 0 && s.seq > this.lastSeq + 1) {
+        const gap = s.seq - this.lastSeq - 1;
+        this.stats.lost(gap);
+        this.onLoss?.(gap, receiptNow);
       }
       this.lastSeq = s.seq;
       out.push(this.toPenSample(s));

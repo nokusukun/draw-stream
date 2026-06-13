@@ -38,6 +38,7 @@ export class DrawStreamServer {
   private connState: ConnState = "new";
   private channelOpen = false;
   private lastRtt: number | null = null;
+  private lastLossAt = -1;
 
   private clientHtml = "";
   private dashboardHtml = "";
@@ -49,7 +50,9 @@ export class DrawStreamServer {
     this.backend.setVirtualOriginOffset?.(!cfg.rawCoords);
     this.displays = enumerateDisplays();
     this.stats = new Stats(now);
-    this.pipeline = new Pipeline(this.backend, this.displays, this.stats, now);
+    this.pipeline = new Pipeline(this.backend, this.displays, this.stats, now, (gap, atMs) =>
+      this.onLoss(gap, atMs),
+    );
     this.pipeline.setSettings({
       mode: cfg.mode,
       displayId: clampDisplayId(cfg.displayId, this.displays),
@@ -361,9 +364,20 @@ export class DrawStreamServer {
       `[debug] pkt/s=${s.packetsPerSec.toFixed(0)} ` +
         `samp/s=${s.samplesPerSec.toFixed(0)} ` +
         `inj/s=${s.injectedPerSec.toFixed(0)} ` +
-        `drop/s=${s.droppedPerSec.toFixed(0)} (${(s.dropRate * 100).toFixed(1)}%) ` +
-        `injLat=${s.injectLatencyMs.toFixed(2)}ms (max ${s.injectMaxMs.toFixed(2)}ms)`,
+        `lost/s=${s.lostPerSec.toFixed(0)} (${(s.lossRate * 100).toFixed(1)}%, ${s.gapEventsPerSec.toFixed(0)} gaps/s) ` +
+        `dup/s=${s.droppedPerSec.toFixed(0)} ` +
+        `injLat=${s.injectLatencyMs.toFixed(2)}ms ` +
+        `arrivalMax=${s.maxArrivalGapMs.toFixed(1)}ms`,
     );
+  }
+
+  /** A forward sequence gap = a visible jump. In debug, log it with the interval
+   *  since the previous gap so periodic loss (e.g. ~300ms) is obvious. */
+  private onLoss(gap: number, atMs: number): void {
+    if (!this.cfg.debug) return;
+    const since = this.lastLossAt >= 0 ? `+${(atMs - this.lastLossAt).toFixed(0)}ms since prev gap` : "first gap";
+    this.lastLossAt = atMs;
+    console.log(`[gap] lost ${gap} sample${gap === 1 ? "" : "s"} — ${since}`);
   }
 
   private setConnState(state: ConnState): void {

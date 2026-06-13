@@ -114,6 +114,13 @@ injected immediately and in order on arrival; each FFI call is microseconds and
 batches are capped at 48 samples, so the event loop is never blocked. Coalesced
 Pencil samples (`getCoalescedEvents()`) are batched into one datagram when they fit.
 
+**Loss resilience.** Each datagram also re-sends the previous batch's samples. Since
+the server dedups by sequence number, a single dropped datagram is transparently
+recovered by the next one, so isolated Wi-Fi packet loss doesn't make the pen jump.
+Only two consecutive losses produce a visible gap. In a 12%-packet-loss test this
+cut the visible loss rate from ~7.8% to ~0.9%. The cost is a few extra bytes per
+datagram (the deduped copies show up as `dup/s` in `--debug`, not as loss).
+
 ### Windows pen injection
 
 At startup the server calls `CreateSyntheticPointerDevice(PT_PEN, 1,
@@ -288,8 +295,18 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
   wrong, try `--raw-coords` (see *Multi-monitor* above).
 - **Stuck pen after a drop.** It shouldn't happen (the server forces `UP` on every
   disconnect), but the dashboard's **Release pen** button forces a clean lift.
+- **The pen "jumps" periodically (every ~300ms).** That's packet loss on the Wi-Fi
+  link — classic iOS Wi-Fi power-save / DTIM buffering, where the radio parks between
+  beacons and traffic flushes in bursts. The server side is not at fault (a localhost
+  loopback shows zero loss). Run with `--debug` and watch the `[gap]` lines and
+  `lost/s`: if you see periodic gaps, it's the link. The built-in datagram redundancy
+  already recovers single drops; to reduce it further, keep the iPad on **5GHz**, near
+  the access point, **plugged in**, with **Low Power Mode off**, and avoid a congested
+  channel. `arrivalMax` in `--debug` (and the dashboard's *Arrival max* tile) shows the
+  largest stall between packets; large values point at the link, not the server.
 
-Run with `--debug` to watch packet rate, drop rate, and injection latency.
+Run with `--debug` to watch packet rate, loss/gap timing, `dup/s`, injection latency,
+and the max inter-packet arrival stall.
 
 ---
 
