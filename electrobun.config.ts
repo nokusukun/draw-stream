@@ -13,7 +13,7 @@ const config: ElectrobunConfig = {
   },
   build: {
     bun: { entrypoint: "src/bun/index.ts" },
-    win: { defaultRenderer: "native" },
+    win: { defaultRenderer: "native", icon: "assets/icon.ico" },
     targets: "current",
   },
   runtime: { exitOnLastWindowClosed: true },

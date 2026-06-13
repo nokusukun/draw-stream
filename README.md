@@ -1,11 +1,24 @@
-# draw-stream
+<p align="center">
+  <img src="assets/logo.svg" width="124" height="124" alt="draw-stream" />
+</p>
 
-Turn an iPad + Apple Pencil into a pressure- and tilt-aware **pen** for your Windows
-PC. No native iPad app: Safari captures Pencil samples, ships them over a WebRTC
+<h1 align="center">draw-stream</h1>
+
+<p align="center"><b>iPad + Apple Pencil → a pressure- and tilt-aware pen for Windows, over Wi-Fi.</b><br />No app to install.</p>
+
+No native iPad app: Safari captures Pencil samples, ships them over a WebRTC
 data channel (UDP-like: unordered + unreliable), and a Bun server injects them as
 **synthetic Windows pen input** via the Pointer Injection API. Because it's real pen
 input (not a mouse, not `SendInput`), pressure and tilt reach Windows Ink apps:
 Whiteboard, OneNote, Krita, Photoshop, Clip Studio, etc.
+
+**Highlights**
+- Real pen input: pressure (0–1024) and tilt (−90..90°) into Windows Ink apps.
+- UDP-like transport (WebRTC unreliable data channel) with **sub-millisecond** server-side injection on LAN.
+- Loss-tolerant (datagram redundancy) and an optional adaptive **playout buffer** for jittery Wi-Fi.
+- Multi-monitor aware, absolute or relative mapping, adjustable pressure curve.
+- QR-code pairing with a per-session token. Terminal UI plus an optional native control panel (Electrobun).
+- One self-contained HTML page per surface, no build step; oscilloscope-instrument look.
 
 ```
  iPad Safari ──Pointer Events──┐
@@ -86,7 +99,7 @@ dashboard is plain HTML, so it also opens in any browser at
 | `--token <str>` | random | Override the session token (otherwise a random one is generated each run). |
 | `--debug` | off | Log packet rate, drop rate, and injection latency every 2s. |
 | `--raw-coords` | off | Disable the virtual-desktop-origin coordinate offset (see Multi-monitor). |
-| `--jitter <auto\|off\|ms>` | `auto` | Playout buffer that paces injection to smooth network bursts. `auto` sizes it to the link's jitter; `off` injects immediately (lowest latency); a number sets a fixed depth in ms. See Smoothness. |
+| `--jitter <off\|auto\|ms>` | `off` | Playout buffer that paces injection to smooth network bursts. `off` injects immediately (lowest latency, default); `auto` sizes it to the link's jitter; a number sets a fixed depth in ms. Also adjustable live in the UI. See Smoothness. |
 | `--https` | off | Serve TLS. Requires `--cert <path>` and `--key <path>` (see HTTPS note). |
 
 Example:
@@ -127,11 +140,11 @@ datagram (the deduped copies show up as `dup/s` in `--debug`, not as loss).
 pen lurch. The server runs a small **playout buffer**: each sample carries its client
 timestamp, and a high-frequency drain tick (with the Windows timer resolution raised
 to 1ms) releases samples paced to their original cadence, delayed by the buffer depth.
-A ~100ms arrival burst becomes a steady ~one-sample-per-few-ms stroke. `--jitter auto`
-(default) sizes the buffer to the link's measured jitter: ~10-16ms on a clean LAN
-(negligible latency), growing only as the link demands. `--jitter off` injects
-immediately (lowest latency, but bursts lurch); `--jitter <ms>` pins a fixed depth.
-The `--jitter` flag only sets the startup value: smoothing is also adjustable **live**
+A ~100ms arrival burst becomes a steady ~one-sample-per-few-ms stroke. It is **off by
+default** (`--jitter off`) for the lowest possible latency; turn it on when a jittery
+link makes the pen lurch. `--jitter auto` sizes the buffer to the link's measured
+jitter (~10-16ms on a clean LAN, growing only as the link demands); `--jitter <ms>`
+pins a fixed depth. The `--jitter` flag only sets the startup value: smoothing is also adjustable **live**
 from the iPad client and the dashboard (a **Smoothing** control: Off / Auto / Fixed,
 with a Buffer-ms slider in Fixed mode), and the change syncs to both. The current depth
 is shown as `buffer=` in `--debug` and the dashboard's *Buffer* tile.
@@ -317,13 +330,13 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
   delivers packets in bursts (the radio parks between beacons). It's the link, not the
   server: a localhost loopback stays at ~10ms `arrivalMax` with `lost/s=0`, and the
   client's reported send gap stays ~8ms while the server's `arrivalMax` spikes to
-  ~100ms — that split proves the network is bunching, not either runtime. The default
-  `--jitter auto` playout buffer absorbs this by pacing injection (watch `buffer=` grow
-  in `--debug`); the tradeoff is added latency equal to the buffer depth. To keep that
-  latency low, fix the link: keep the iPad on **5GHz**, near the access point,
-  **plugged in**, with **Low Power Mode off**, on an uncongested channel, and lower the
-  router's **DTIM/beacon interval** if it's exposed. For absolute-lowest latency at the
-  cost of smoothness, use `--jitter off`.
+  ~100ms — that split proves the network is bunching, not either runtime. Turn on the
+  playout buffer to absorb it: set **Smoothing → Auto** in the client/dashboard (or run
+  `--jitter auto`) and watch `buffer=` grow in `--debug`. The tradeoff is added latency
+  equal to the buffer depth, so to keep latency low, also fix the link: keep the iPad on
+  **5GHz**, near the access point, **plugged in**, with **Low Power Mode off**, on an
+  uncongested channel, and lower the router's **DTIM/beacon interval** if it's exposed.
+  Smoothing is **off by default** (lowest latency); a clean link needs none.
 
 Run with `--debug` to watch packet rate, loss/gap timing, `dup/s`, injection latency,
 and the max inter-packet arrival stall.
@@ -350,7 +363,8 @@ src/
 public/
   client.html              # iPad capture surface (self-contained, no build)
   dashboard.html           # server control panel (self-contained, no build)
-electrobun.config.ts
+electrobun.config.ts       # Electrobun app config (entrypoint, Windows icon)
+assets/                    # logo.svg, logo.png, icon.ico
 ```
 
 ---
@@ -358,14 +372,19 @@ electrobun.config.ts
 ## Acceptance criteria — verified on this machine
 
 - ✅ Scan QR → drawing with the Pencil moves the Windows pen pointer; raw FFI
-  **injection ~0.06 ms**, **WebRTC RTT ~0.7–1.2 ms** on loopback. With `--jitter off`
-  the added latency stays well under the 30 ms LAN budget; the default `--jitter auto`
-  playout buffer trades a small, link-sized delay (~10-16 ms on a clean LAN) for a
-  smooth, non-lurching stroke under Wi-Fi jitter.
+  **injection ~0.06 ms**, **WebRTC RTT ~0.7–1.2 ms** on loopback. With smoothing off
+  (the default) the added latency stays well under the 30 ms LAN budget; the optional
+  `--jitter auto` playout buffer trades a small, link-sized delay (~10-16 ms on a clean
+  LAN) for a smooth, non-lurching stroke under Wi-Fi jitter.
 - ✅ Pressure (0–1024) and tilt (−90..90) are delivered as real pen input.
 - ✅ Pen down/up reliable; a clean `UP` is forced on every disconnect (no stuck
   contact).
 - ✅ Server survives client reconnects without restart (new connection replaces the
   old session and resets the sequence gate).
 - ✅ werift verified under Bun; Electrobun verified to build for Windows (WebView2).
-```
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).

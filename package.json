@@ -4,6 +4,11 @@
   "description": "Turn an iPad + Apple Pencil into a pressure/tilt-capable pen input device for Windows via WebRTC + synthetic pen injection.",
   "type": "module",
   "private": true,
+  "license": "MIT",
+  "author": "nokusukun",
+  "homepage": "https://github.com/nokusukun/draw-stream#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/nokusukun/draw-stream.git" },
+  "keywords": ["ipad", "apple-pencil", "windows", "pen", "tablet", "stylus", "pressure", "tilt", "webrtc", "bun", "ffi", "pointer-injection", "electrobun"],
   "scripts": {
     "start": "bun run src/index.ts",
     "ui": "electrobun dev",

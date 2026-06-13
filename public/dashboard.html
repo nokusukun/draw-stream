@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="color-scheme" content="dark" />
 <title>draw-stream control</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2314171a'/%3E%3Ccircle cx='8' cy='8' r='3' fill='%2350f08a'/%3E%3C/svg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2315191b'/%3E%3Cpath d='M4 22 C 10 22 11 9 16 9 C 21 9 22 22 28 12' fill='none' stroke='%2350f08a' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Crect x='25.5' y='9.5' width='5' height='5' fill='%23cfffe4'/%3E%3C/svg%3E" />
 <style>
   :root {
     color-scheme: dark;
@@ -208,7 +208,7 @@
         </div>
         <div class="field">
           <label>Smoothing</label>
-          <div class="seg" id="segSmooth" role="group" aria-label="Smoothing"><button data-v="off" aria-pressed="false">Off</button><button data-v="auto" aria-pressed="true">Auto</button><button data-v="fixed" aria-pressed="false">Fixed</button></div>
+          <div class="seg" id="segSmooth" role="group" aria-label="Smoothing"><button data-v="off" aria-pressed="true">Off</button><button data-v="auto" aria-pressed="false">Auto</button><button data-v="fixed" aria-pressed="false">Fixed</button></div>
         </div>
         <div class="field hide" id="bufferField">
           <div class="rowval"><label for="buffer">Buffer</label><span class="num" id="bufferNum">60 ms</span></div>
@@ -236,7 +236,7 @@
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const token = new URLSearchParams(location.search).get("token");
-let settings = { mode: "absolute", displayId: 0, relativeSpeed: 1.5, pressureCurve: "linear", pressureGamma: 1.8, jitter: "auto" };
+let settings = { mode: "absolute", displayId: 0, relativeSpeed: 1.5, pressureCurve: "linear", pressureGamma: 1.8, jitter: 0 };
 let lastFixedMs = 60;
 const smoothMode = () => { const j = settings.jitter; return j === "auto" ? "auto" : typeof j === "number" && j > 0 ? "fixed" : "off"; };
 let displays = [];

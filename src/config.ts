@@ -18,11 +18,11 @@ export interface Config {
 }
 
 function parseJitter(raw: string | undefined): JitterSetting {
-  if (raw === undefined) return "auto";
+  if (raw === undefined) return 0; // smoothing off by default (lowest latency)
   if (raw === "auto") return "auto";
   if (raw === "off") return 0;
   const n = parseInt(raw, 10);
-  return Number.isFinite(n) && n >= 0 ? n : "auto";
+  return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
 const DEFAULTS = {
@@ -80,7 +80,7 @@ export function defaultConfig(overrides: Partial<Config> = {}): Config {
     certPath: null,
     keyPath: null,
     rawCoords: false,
-    jitter: "auto",
+    jitter: 0,
   };
   return { ...base, ...overrides };
 }
