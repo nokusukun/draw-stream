@@ -1,0 +1,8 @@
+node_modules/
+build/
+artifacts/
+scratch/
+*.log
+.DS_Store
+cert.pem
+key.pem

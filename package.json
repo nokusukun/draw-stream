@@ -1,0 +1,21 @@
+{
+  "name": "draw-stream",
+  "version": "0.1.0",
+  "description": "Turn an iPad + Apple Pencil into a pressure/tilt-capable pen input device for Windows via WebRTC + synthetic pen injection.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "ui": "electrobun dev",
+    "ui:build": "electrobun build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "electrobun": "^1.18.1",
+    "qrcode": "^1.5.4",
+    "werift": "^0.20.0"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.5"
+  }
+}

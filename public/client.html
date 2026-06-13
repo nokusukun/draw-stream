@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="color-scheme" content="dark" />
+<title>draw-stream · capture</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2314171a'/%3E%3Ccircle cx='8' cy='8' r='3' fill='%2350f08a'/%3E%3C/svg%3E" />
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: oklch(0.155 0.006 160);
+    --bg-deep: oklch(0.12 0.006 160);
+    --surface: oklch(0.205 0.008 162 / 0.86);
+    --surface-2: oklch(0.245 0.010 162);
+    --line: oklch(0.42 0.03 155 / 0.30);
+    --line-soft: oklch(0.42 0.03 155 / 0.14);
+    --ink: oklch(0.94 0.012 155);
+    --ink-dim: oklch(0.74 0.012 158);
+    --ink-mute: oklch(0.60 0.012 160);
+    --signal: oklch(0.86 0.205 152);
+    --signal-dim: oklch(0.72 0.16 152);
+    --signal-deep: oklch(0.52 0.12 152);
+    --warn: oklch(0.80 0.15 85);
+    --danger: oklch(0.66 0.18 25);
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --r: 10px;
+    --r-sm: 7px;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--ink);
+    font-family: var(--mono);
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    touch-action: none; overscroll-behavior: none;
+  }
+  body { position: fixed; inset: 0; }
+
+  /* ── Graticule background ─────────────────────────────────────────── */
+  #stage {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(120% 120% at 50% 42%, transparent 55%, var(--bg-deep) 100%),
+      repeating-linear-gradient(0deg, var(--line-soft) 0 1px, transparent 1px 40px),
+      repeating-linear-gradient(90deg, var(--line-soft) 0 1px, transparent 1px 40px),
+      repeating-linear-gradient(0deg, var(--line) 0 1px, transparent 1px 200px),
+      repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 200px),
+      var(--bg);
+    touch-action: none;
+  }
+  /* center crosshair */
+  #stage::before, #stage::after {
+    content: ""; position: absolute; background: var(--line);
+    pointer-events: none;
+  }
+  #stage::before { left: 50%; top: 0; bottom: 0; width: 1px; transform: translateX(-0.5px); opacity: 0.5; }
+  #stage::after { top: 50%; left: 0; right: 0; height: 1px; transform: translateY(-0.5px); opacity: 0.5; }
+
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+  #ink { mix-blend-mode: screen; }
+
+  /* ── HUD (top-left) ──────────────────────────────────────────────── */
+  .hud {
+    position: absolute; top: max(16px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left));
+    display: flex; flex-direction: column; gap: 10px;
+    pointer-events: none; z-index: 5;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 9px;
+    padding: 8px 13px; border: 1px solid var(--line); border-radius: 999px;
+    background: var(--surface); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    font-size: 12px; letter-spacing: 0.10em; text-transform: uppercase; color: var(--ink-dim);
+    width: max-content;
+  }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-mute); flex: none; box-shadow: 0 0 0 0 transparent; }
+  .pill[data-state="connecting"] .dot { background: var(--warn); animation: pulse 1.1s var(--ease) infinite; }
+  .pill[data-state="streaming"] .dot { background: var(--signal); box-shadow: 0 0 10px 1px var(--signal); }
+  .pill[data-state="failed"] .dot { background: var(--danger); }
+  .pill[data-state="streaming"] { color: var(--ink); border-color: oklch(0.86 0.205 152 / 0.35); }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+  .readouts {
+    display: grid; grid-template-columns: auto auto auto; gap: 2px 16px;
+    padding: 11px 14px; border: 1px solid var(--line); border-radius: var(--r);
+    background: var(--surface); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    width: max-content;
+  }
+  .ro { display: flex; flex-direction: column; gap: 1px; }
+  .ro .k { font-size: 9.5px; letter-spacing: 0.14em; color: var(--ink-mute); text-transform: uppercase; }
+  .ro .v { font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .ro .v small { font-size: 10px; color: var(--ink-mute); margin-left: 2px; }
+  .ro .v.sig { color: var(--signal); }
+
+  /* ── Live meters (bottom-left) ───────────────────────────────────── */
+  .meters {
+    position: absolute; left: max(16px, env(safe-area-inset-left));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; gap: 9px;
+    padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r);
+    background: var(--surface); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    pointer-events: none; z-index: 5; min-width: 196px;
+  }
+  .meter { display: grid; grid-template-columns: 46px 1fr 54px; align-items: center; gap: 10px; }
+  .meter .k { font-size: 9.5px; letter-spacing: 0.14em; color: var(--ink-mute); text-transform: uppercase; }
+  .meter .track { height: 5px; border-radius: 3px; background: oklch(0.42 0.03 155 / 0.22); overflow: hidden; }
+  .meter .fill { height: 100%; width: 0%; border-radius: 3px; background: var(--signal); box-shadow: 0 0 8px oklch(0.86 0.205 152 / 0.6); transition: width 70ms linear; }
+  .meter .val { font-size: 12px; color: var(--ink-dim); text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* ── Settings drawer (right, thumb tab) ──────────────────────────── */
+  .drawer {
+    position: absolute; top: 0; right: 0; height: 100%; width: min(340px, 86vw);
+    background: oklch(0.18 0.007 162 / 0.96); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    border-left: 1px solid var(--line);
+    transform: translateX(100%); transition: transform 260ms var(--ease);
+    z-index: 8; display: flex; flex-direction: column;
+    padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+    padding-right: max(20px, env(safe-area-inset-right)); gap: 18px; overflow-y: auto;
+  }
+  .drawer.open { transform: translateX(0); }
+  .tab {
+    position: absolute; top: 50%; right: 100%; transform: translateY(-50%);
+    width: 38px; height: 96px; border: 1px solid var(--line); border-right: none;
+    border-radius: var(--r) 0 0 var(--r); background: var(--surface);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    display: grid; place-items: center; cursor: pointer; color: var(--ink-dim);
+  }
+  .tab svg { width: 20px; height: 20px; }
+  .tab .lbl { position: absolute; font-size: 9px; letter-spacing: 0.2em; bottom: 9px; writing-mode: vertical-rl; text-transform: uppercase; color: var(--ink-mute); }
+
+  .drawer h2 { font-family: var(--sans); font-size: 13px; font-weight: 600; letter-spacing: 0.04em; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+  .drawer h2::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--signal); box-shadow: 0 0 7px var(--signal); }
+  .field { display: flex; flex-direction: column; gap: 8px; }
+  .field > label { font-size: 10px; letter-spacing: 0.13em; text-transform: uppercase; color: var(--ink-mute); }
+
+  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 3px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm); }
+  .seg button {
+    font-family: var(--mono); font-size: 12px; letter-spacing: 0.04em; color: var(--ink-dim);
+    background: transparent; border: none; border-radius: 5px; padding: 9px 6px; cursor: pointer;
+    min-height: 40px; transition: background 140ms var(--ease), color 140ms var(--ease);
+  }
+  .seg button[aria-pressed="true"] { background: oklch(0.86 0.205 152 / 0.16); color: var(--signal); box-shadow: inset 0 0 0 1px oklch(0.86 0.205 152 / 0.35); }
+
+  select {
+    font-family: var(--mono); font-size: 12.5px; color: var(--ink);
+    background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm);
+    padding: 11px 12px; width: 100%; min-height: 44px; -webkit-appearance: none; appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%237a8a7e' stroke-width='1.2' fill='none'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 12px center;
+  }
+  input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; background: transparent; cursor: pointer; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, var(--signal) var(--p,40%), oklch(0.42 0.03 155 / 0.22) var(--p,40%)); }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); border: 4px solid oklch(0.16 0.006 160); box-shadow: 0 0 0 1px var(--signal), 0 0 10px oklch(0.86 0.205 152 / 0.5); margin-top: -8.5px; }
+  .rowval { display: flex; justify-content: space-between; align-items: baseline; }
+  .rowval .num { font-size: 13px; color: var(--signal); font-variant-numeric: tabular-nums; }
+  .hide { display: none !important; }
+
+  .drawer .foot { margin-top: auto; font-size: 10.5px; line-height: 1.5; color: var(--ink-mute); border-top: 1px solid var(--line); padding-top: 14px; }
+  .drawer .foot b { color: var(--ink-dim); font-weight: 500; }
+
+  /* ── Token-missing / disconnected overlay ────────────────────────── */
+  .scrim {
+    position: absolute; inset: 0; z-index: 20; display: grid; place-items: center;
+    background: oklch(0.12 0.006 160 / 0.86); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    transition: opacity 240ms var(--ease); padding: 24px;
+  }
+  .scrim.gone { opacity: 0; pointer-events: none; }
+  .card { max-width: 380px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
+  .card .mark { font-family: var(--sans); font-size: 15px; font-weight: 600; letter-spacing: 0.02em; color: var(--ink); }
+  .card .sub { font-size: 12.5px; line-height: 1.6; color: var(--ink-dim); }
+  .card .spin { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--signal); animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .card.err .mark { color: var(--danger); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pill .dot, .card .spin { animation: none !important; }
+    .drawer { transition: none; }
+  }
+</style>
+</head>
+<body>
+  <div id="stage"></div>
+  <canvas id="ink"></canvas>
+  <canvas id="cursor"></canvas>
+
+  <div class="hud">
+    <div class="pill" id="pill" data-state="idle"><span class="dot"></span><span id="pillText">offline</span></div>
+    <div class="readouts">
+      <div class="ro"><span class="k">RTT</span><span class="v" id="roRtt">—<small>ms</small></span></div>
+      <div class="ro"><span class="k">Rate</span><span class="v" id="roRate">0<small>smp/s</small></span></div>
+      <div class="ro"><span class="k">Map</span><span class="v sig" id="roMap">abs</span></div>
+    </div>
+  </div>
+
+  <div class="meters">
+    <div class="meter"><span class="k">Press</span><div class="track"><div class="fill" id="mPress"></div></div><span class="val" id="vPress">0.00</span></div>
+    <div class="meter"><span class="k">Tilt</span><div class="track"><div class="fill" id="mTilt"></div></div><span class="val" id="vTilt">0°</span></div>
+  </div>
+
+  <aside class="drawer" id="drawer" aria-label="Settings">
+    <button class="tab" id="tab" aria-label="Open settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M21.5 12h-3M5.5 12h-3M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1M18.7 18.7l-2.1-2.1M7.4 7.4 5.3 5.3"/></svg>
+      <span class="lbl">Setup</span>
+    </button>
+
+    <h2>Capture settings</h2>
+
+    <div class="field">
+      <label>Mapping</label>
+      <div class="seg" id="segMode" role="group" aria-label="Mapping mode">
+        <button data-v="absolute" aria-pressed="true">Absolute</button>
+        <button data-v="relative" aria-pressed="false">Relative</button>
+      </div>
+    </div>
+
+    <div class="field hide" id="speedField">
+      <div class="rowval"><label for="speed">Pointer speed</label><span class="num" id="speedNum">1.5×</span></div>
+      <input type="range" id="speed" min="0.2" max="5" step="0.1" value="1.5" aria-label="Pointer speed" />
+    </div>
+
+    <div class="field">
+      <label for="display" id="lblDisplay">Target display</label>
+      <select id="display" aria-labelledby="lblDisplay"></select>
+    </div>
+
+    <div class="field">
+      <label>Pressure curve</label>
+      <div class="seg" id="segCurve" role="group" aria-label="Pressure curve">
+        <button data-v="linear" aria-pressed="true">Linear</button>
+        <button data-v="gamma" aria-pressed="false">Gamma</button>
+      </div>
+    </div>
+
+    <div class="field hide" id="gammaField">
+      <div class="rowval"><label for="gamma">Gamma</label><span class="num" id="gammaNum">1.8</span></div>
+      <input type="range" id="gamma" min="0.4" max="3" step="0.1" value="1.8" aria-label="Pressure gamma" />
+    </div>
+
+    <div class="foot">
+      <b>How it maps</b><br />
+      The whole screen is the target display in absolute mode. Rest your palm:
+      only the Pencil draws.<br /><br />
+      <span id="footHost">—</span>
+    </div>
+  </aside>
+
+  <div class="scrim" id="scrim">
+    <div class="card" id="card">
+      <div class="spin" id="spin"></div>
+      <div class="mark" id="cardMark">Connecting…</div>
+      <div class="sub" id="cardSub">Linking to the Windows host.</div>
+    </div>
+  </div>
+
+<script type="module">
+// ── Wire protocol (mirror of src/protocol/binary.ts) ──────────────────────────
+const KIND_INPUT = 1, KIND_PING = 2, KIND_PONG = 3;
+const HEADER = 10, SAMPLE = 24, MAX_SAMPLES = 48;
+const F = { CONTACT: 1, INRANGE: 2, DOWN: 4, UP: 8, PEN: 16, ERASER: 32, BARREL: 64 };
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const token = params.get("token");
+
+// ── Connection state ──────────────────────────────────────────────────────────
+let ws = null, pc = null, dc = null;
+let seq = 0;
+let settings = loadSettings();
+let displays = [];
+let rtt = null, rttTimer = 0;
+
+const pill = $("pill"), pillText = $("pillText");
+function setState(state, text) {
+  pill.dataset.state = state;
+  pillText.textContent = text;
+}
+function showScrim(mark, sub, { error = false, spin = true } = {}) {
+  $("scrim").classList.remove("gone");
+  $("card").classList.toggle("err", error);
+  $("spin").style.display = spin ? "" : "none";
+  $("cardMark").textContent = mark;
+  $("cardSub").textContent = sub;
+}
+function hideScrim() { $("scrim").classList.add("gone"); }
+
+if (!token) {
+  setState("failed", "no token");
+  showScrim("No session token", "Scan the QR code shown in the server terminal, or open the link it prints.", { error: true, spin: false });
+} else {
+  connect();
+}
+
+function connect() {
+  setState("connecting", "connecting");
+  showScrim("Connecting…", "Linking to the Windows host.");
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${scheme}://${location.host}/signal?token=${encodeURIComponent(token)}`);
+  ws.onopen = () => setState("connecting", "signaling");
+  ws.onclose = () => { teardown(); setState("failed", "disconnected"); showScrim("Disconnected", "The link dropped. Retrying…", { error: true }); setTimeout(connect, 1500); };
+  ws.onerror = () => {};
+  ws.onmessage = onSignal;
+}
+
+async function onSignal(ev) {
+  let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+  if (msg.t === "welcome") {
+    displays = msg.displays || [];
+    if (msg.settings) settings = { ...settings, ...msg.settings };
+    populateDisplays(); applySettingsToUi(); pushSettings(false);
+  } else if (msg.t === "offer") {
+    await startPeer();
+    await pc.setRemoteDescription({ type: "offer", sdp: msg.sdp });
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    ws.send(JSON.stringify({ t: "answer", sdp: pc.localDescription.sdp }));
+  } else if (msg.t === "ice" && pc) {
+    try { await pc.addIceCandidate({ candidate: msg.candidate, sdpMid: msg.sdpMid, sdpMLineIndex: msg.sdpMLineIndex }); } catch {}
+  } else if (msg.t === "settings" && msg.settings) {
+    settings = { ...settings, ...msg.settings }; applySettingsToUi();
+  }
+}
+
+async function startPeer() {
+  pc = new RTCPeerConnection({ iceServers: [] });
+  pc.onicecandidate = (e) => { if (e.candidate) ws.send(JSON.stringify({ t: "ice", candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex })); };
+  pc.onconnectionstatechange = () => {
+    const s = pc.connectionState;
+    if (s === "failed" || s === "disconnected") { setState("failed", s); }
+  };
+  pc.ondatachannel = (e) => wireChannel(e.channel);
+}
+
+function wireChannel(channel) {
+  dc = channel; dc.binaryType = "arraybuffer";
+  dc.onopen = () => {
+    setState("streaming", "streaming"); hideScrim();
+    clearInterval(rttTimer); rttTimer = setInterval(pingRtt, 1000); pingRtt();
+  };
+  dc.onclose = () => { setState("failed", "channel closed"); clearInterval(rttTimer); };
+  dc.onmessage = (e) => {
+    const dv = new DataView(e.data);
+    if (dv.getUint8(0) === KIND_PONG) {
+      const sent = dv.getFloat64(1, true);
+      rtt = performance.now() - sent;
+      $("roRtt").innerHTML = rtt.toFixed(1) + "<small>ms</small>";
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "rtt", value: rtt }));
+    }
+  };
+}
+
+function pingRtt() {
+  if (!dc || dc.readyState !== "open") return;
+  const b = new ArrayBuffer(9); const dv = new DataView(b);
+  dv.setUint8(0, KIND_PING); dv.setFloat64(1, performance.now(), true);
+  try { dc.send(b); } catch {}
+}
+
+function teardown() {
+  clearInterval(rttTimer);
+  try { dc && dc.close(); } catch {}
+  try { pc && pc.close(); } catch {}
+  dc = null; pc = null;
+}
+
+// ── Pointer capture + encoding ────────────────────────────────────────────────
+const ink = $("ink"), cur = $("cursor");
+const ictx = ink.getContext("2d"), cctx = cur.getContext("2d");
+let dpr = 1, W = 0, H = 0;
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  W = window.innerWidth; H = window.innerHeight;
+  for (const c of [ink, cur]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+  ictx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resize();
+addEventListener("resize", resize);
+
+let rateCount = 0, rateLast = performance.now();
+const pending = [];          // ink segments to stroke this frame
+let last = null;             // last contact point (css px)
+let reticle = null;          // {x,y,contact}
+
+function tiltFrom(ev) {
+  let tx = ev.tiltX | 0, ty = ev.tiltY | 0;
+  if ((tx === 0 && ty === 0) && typeof ev.altitudeAngle === "number" && ev.altitudeAngle < 1.5607) {
+    const a = ev.altitudeAngle, az = ev.azimuthAngle || 0;
+    const t = Math.tan(a) || 1e-6;
+    tx = Math.round(Math.atan2(Math.cos(az), t) * 180 / Math.PI);
+    ty = Math.round(Math.atan2(Math.sin(az), t) * 180 / Math.PI);
+  }
+  return { tx: clamp(tx, -90, 90), ty: clamp(ty, -90, 90) };
+}
+
+function encodeAndSend(samples) {
+  if (!dc || dc.readyState !== "open" || samples.length === 0) return;
+  for (let i = 0; i < samples.length; i += MAX_SAMPLES) {
+    const chunk = samples.slice(i, i + MAX_SAMPLES);
+    const buf = new ArrayBuffer(HEADER + chunk.length * SAMPLE);
+    const dv = new DataView(buf);
+    dv.setUint8(0, KIND_INPUT); dv.setUint8(1, chunk.length);
+    dv.setFloat64(2, performance.now(), true);
+    chunk.forEach((s, k) => {
+      const o = HEADER + k * SAMPLE;
+      dv.setUint32(o, s.seq >>> 0, true);
+      dv.setFloat32(o + 4, s.x, true);
+      dv.setFloat32(o + 8, s.y, true);
+      dv.setFloat32(o + 12, s.p, true);
+      dv.setInt8(o + 16, s.tx); dv.setInt8(o + 17, s.ty);
+      dv.setUint8(o + 18, s.flags); dv.setUint8(o + 19, s.buttons & 0xff);
+      dv.setFloat32(o + 20, s.tRel, true);
+    });
+    try { dc.send(buf); } catch {}
+  }
+  rateCount += samples.length;
+}
+
+const t0 = performance.now();
+function buildSamples(ev, phase) {
+  const isPen = ev.pointerType === "pen";
+  const list = (ev.getCoalescedEvents && phase === "move") ? ev.getCoalescedEvents() : [ev];
+  const evs = list.length ? list : [ev];
+  const rect = { w: window.innerWidth, h: window.innerHeight };
+  const out = [];
+  for (const e of evs) {
+    const x = clamp(e.clientX / rect.w, 0, 1);
+    const y = clamp(e.clientY / rect.h, 0, 1);
+    const press = e.pressure;
+    const contact = phase === "down" || (phase === "move" && (press > 0 || (e.buttons & 1)));
+    const { tx, ty } = tiltFrom(e);
+    let flags = isPen ? F.PEN : 0;
+    if (phase === "down") flags |= F.DOWN | F.INRANGE | F.CONTACT;
+    else if (phase === "up") flags |= F.UP;
+    else if (contact) flags |= F.INRANGE | F.CONTACT;
+    else flags |= F.INRANGE;
+    if (e.buttons & 32) flags |= F.ERASER;
+    if (e.buttons & 2) flags |= F.BARREL;
+    out.push({ seq: ++seq, x, y, p: clamp(press, 0, 1), tx, ty, flags, buttons: e.buttons, tRel: e.timeStamp ? (e.timeStamp - t0) : (performance.now() - t0),
+               _cx: e.clientX, _cy: e.clientY, _contact: contact });
+  }
+  return out;
+}
+
+function onDown(ev) {
+  if (ev.pointerType === "touch") return;     // palm / finger never draws
+  ev.preventDefault();
+  try { ink.setPointerCapture?.(ev.pointerId); } catch {}
+  ink.setPointerCapture && cur.setPointerCapture && 0;
+  const s = buildSamples(ev, "down");
+  last = { x: ev.clientX, y: ev.clientY };
+  pushInk(s); encodeAndSend(s); updateMeters(ev);
+}
+function onMove(ev) {
+  if (ev.pointerType === "touch") return;
+  ev.preventDefault();
+  const s = buildSamples(ev, "move");
+  pushInk(s); encodeAndSend(s); updateMeters(ev);
+}
+function onUp(ev) {
+  if (ev.pointerType === "touch") return;
+  ev.preventDefault();
+  const s = buildSamples(ev, "up");
+  encodeAndSend(s);
+  last = null; reticle = null;
+  $("mPress").style.width = "0%"; $("vPress").textContent = "0.00";
+}
+
+// Listen on the capture surface only; drawer/HUD sit above and intercept their own touches.
+for (const el of [ink, cur, $("stage")]) {
+  el.style.pointerEvents = "auto";
+  el.addEventListener("pointerdown", onDown, { passive: false });
+  el.addEventListener("pointermove", onMove, { passive: false });
+  el.addEventListener("pointerup", onUp, { passive: false });
+  el.addEventListener("pointercancel", onUp, { passive: false });
+  el.addEventListener("pointerleave", onUp, { passive: false });
+}
+
+function pushInk(samples) {
+  for (const s of samples) {
+    const x = s._cx, y = s._cy;
+    reticle = { x, y, contact: s._contact };
+    if (s._contact) {
+      if (last) pending.push({ x0: last.x, y0: last.y, x1: x, y1: y, w: 1.4 + s.p * 22 });
+      last = { x, y };
+    } else { last = null; }
+  }
+}
+
+function updateMeters(ev) {
+  const p = clamp(ev.pressure, 0, 1);
+  $("mPress").style.width = (p * 100).toFixed(1) + "%";
+  $("vPress").textContent = p.toFixed(2);
+  const { tx, ty } = tiltFrom(ev);
+  const mag = Math.min(Math.hypot(tx, ty) / 90, 1);
+  $("mTilt").style.width = (mag * 100).toFixed(1) + "%";
+  $("vTilt").textContent = `x${tx >= 0 ? "+" : ""}${tx} y${ty >= 0 ? "+" : ""}${ty}`;
+}
+
+// ── Phosphor render loop ──────────────────────────────────────────────────────
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+function frame() {
+  // decay existing trail by lowering its alpha (lets the graticule show through)
+  if (!reduceMotion) {
+    ictx.globalCompositeOperation = "destination-out";
+    ictx.fillStyle = "rgba(0,0,0,0.045)";
+    ictx.fillRect(0, 0, W, H);
+  }
+  // stroke new segments
+  ictx.globalCompositeOperation = "source-over";
+  ictx.lineCap = "round"; ictx.lineJoin = "round";
+  ictx.strokeStyle = "oklch(0.86 0.205 152)";
+  ictx.shadowColor = "oklch(0.86 0.205 152)"; ictx.shadowBlur = 7;
+  for (const s of pending) {
+    ictx.lineWidth = s.w;
+    ictx.beginPath(); ictx.moveTo(s.x0, s.y0); ictx.lineTo(s.x1, s.y1); ictx.stroke();
+  }
+  pending.length = 0;
+  ictx.shadowBlur = 0;
+
+  // reticle (crosshair) on its own layer
+  cctx.clearRect(0, 0, W, H);
+  if (reticle) {
+    const { x, y, contact } = reticle;
+    cctx.strokeStyle = contact ? "oklch(0.92 0.21 152)" : "oklch(0.72 0.16 152 / 0.8)";
+    cctx.lineWidth = 1; cctx.beginPath();
+    cctx.moveTo(x - 13, y); cctx.lineTo(x - 4, y);
+    cctx.moveTo(x + 4, y); cctx.lineTo(x + 13, y);
+    cctx.moveTo(x, y - 13); cctx.lineTo(x, y - 4);
+    cctx.moveTo(x, y + 4); cctx.lineTo(x, y + 13);
+    cctx.stroke();
+    cctx.beginPath(); cctx.arc(x, y, contact ? 3 : 5, 0, Math.PI * 2);
+    if (contact) { cctx.fillStyle = "oklch(0.92 0.21 152)"; cctx.fill(); } else cctx.stroke();
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ── Sample-rate readout ───────────────────────────────────────────────────────
+setInterval(() => {
+  const now = performance.now(); const dt = (now - rateLast) / 1000;
+  $("roRate").innerHTML = Math.round(rateCount / dt) + "<small>smp/s</small>";
+  rateCount = 0; rateLast = now;
+}, 1000);
+
+// ── Settings UI ───────────────────────────────────────────────────────────────
+function loadSettings() {
+  const d = { mode: "absolute", displayId: 0, relativeSpeed: 1.5, pressureCurve: "linear", pressureGamma: 1.8 };
+  try { return { ...d, ...JSON.parse(localStorage.getItem("draw-stream.settings") || "{}") }; } catch { return d; }
+}
+function saveSettings() { try { localStorage.setItem("draw-stream.settings", JSON.stringify(settings)); } catch {} }
+function pushSettings(save = true) {
+  if (save) saveSettings();
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "settings", settings }));
+}
+
+function populateDisplays() {
+  const sel = $("display"); sel.innerHTML = "";
+  for (const d of displays) {
+    const o = document.createElement("option"); o.value = d.id; o.textContent = d.label; sel.appendChild(o);
+  }
+  sel.value = String(settings.displayId);
+}
+function applySettingsToUi() {
+  segSet("segMode", settings.mode); segSet("segCurve", settings.pressureCurve);
+  $("speed").value = settings.relativeSpeed; $("speedNum").textContent = settings.relativeSpeed.toFixed(1) + "×";
+  setRangeFill($("speed"));
+  $("gamma").value = settings.pressureGamma; $("gammaNum").textContent = settings.pressureGamma.toFixed(1);
+  setRangeFill($("gamma"));
+  $("speedField").classList.toggle("hide", settings.mode !== "relative");
+  $("gammaField").classList.toggle("hide", settings.pressureCurve !== "gamma");
+  $("roMap").textContent = settings.mode === "relative" ? "rel" : "abs";
+  if ($("display").options.length) $("display").value = String(settings.displayId);
+}
+function segSet(id, val) {
+  for (const b of $(id).children) b.setAttribute("aria-pressed", String(b.dataset.v === val));
+}
+function setRangeFill(el) {
+  const min = +el.min, max = +el.max, v = +el.value;
+  el.style.setProperty("--p", ((v - min) / (max - min) * 100) + "%");
+}
+
+$("segMode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; settings.mode = b.dataset.v; applySettingsToUi(); pushSettings(); });
+$("segCurve").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; settings.pressureCurve = b.dataset.v; applySettingsToUi(); pushSettings(); });
+$("speed").addEventListener("input", (e) => { settings.relativeSpeed = +e.target.value; $("speedNum").textContent = settings.relativeSpeed.toFixed(1) + "×"; setRangeFill(e.target); pushSettings(); });
+$("gamma").addEventListener("input", (e) => { settings.pressureGamma = +e.target.value; $("gammaNum").textContent = settings.pressureGamma.toFixed(1); setRangeFill(e.target); pushSettings(); });
+$("display").addEventListener("change", (e) => { settings.displayId = +e.target.value; $("footHost").textContent = displays.find(d => d.id === settings.displayId)?.label || ""; pushSettings(); });
+
+const drawer = $("drawer");
+$("tab").addEventListener("click", () => drawer.classList.toggle("open"));
+applySettingsToUi();
+
+// ── Block iOS gestures that would scroll/zoom/select ──────────────────────────
+for (const t of ["gesturestart", "gesturechange", "contextmenu", "dblclick"]) addEventListener(t, (e) => e.preventDefault(), { passive: false });
+document.addEventListener("touchmove", (e) => { if (e.target.closest && e.target.closest(".drawer")) return; e.preventDefault(); }, { passive: false });
+
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+</script>
+</body>
+</html>
