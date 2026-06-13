@@ -1,6 +1,6 @@
 // CLI flag parsing + LAN IP autodetection + session token. Zero deps; argv only.
 import { networkInterfaces } from "node:os";
-import type { MappingMode } from "./input/pipeline";
+import type { MappingMode, JitterSetting } from "./input/pipeline";
 
 export interface Config {
   port: number;
@@ -14,6 +14,15 @@ export interface Config {
   certPath: string | null;
   keyPath: string | null;
   rawCoords: boolean;
+  jitter: JitterSetting; // playout smoothing: "auto", 0/off, or fixed ms
+}
+
+function parseJitter(raw: string | undefined): JitterSetting {
+  if (raw === undefined) return "auto";
+  if (raw === "auto") return "auto";
+  if (raw === "off") return 0;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) && n >= 0 ? n : "auto";
 }
 
 const DEFAULTS = {
@@ -52,6 +61,7 @@ export function parseConfig(argv: string[]): Config {
     certPath: get("cert") ?? null,
     keyPath: get("key") ?? null,
     rawCoords: has("raw-coords"),
+    jitter: parseJitter(get("jitter")),
   };
 }
 
@@ -70,6 +80,7 @@ export function defaultConfig(overrides: Partial<Config> = {}): Config {
     certPath: null,
     keyPath: null,
     rawCoords: false,
+    jitter: "auto",
   };
   return { ...base, ...overrides };
 }

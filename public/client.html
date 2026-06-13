@@ -419,7 +419,7 @@ function writeChunk(chunk, tBase) {
     scratchDv.setFloat32(o + 12, s.p, true);
     scratchDv.setInt8(o + 16, s.tx); scratchDv.setInt8(o + 17, s.ty);
     scratchDv.setUint8(o + 18, s.flags); scratchDv.setUint8(o + 19, s.buttons & 0xff);
-    scratchDv.setFloat32(o + 20, s.tRel, true);
+    scratchDv.setFloat32(o + 20, s.t - tBase, true); // tRel = sampleTime - tBase
   }
   return HEADER + chunk.length * SAMPLE;
 }
@@ -464,7 +464,10 @@ function buildSamples(ev, phase) {
     else flags |= F.INRANGE;
     if (e.buttons & 32) flags |= F.ERASER;
     if (e.buttons & 2) flags |= F.BARREL;
-    out.push({ seq: ++seq, x, y, p: clamp(press, 0, 1), tx, ty, flags, buttons: e.buttons, tRel: e.timeStamp ? (e.timeStamp - t0) : (performance.now() - t0),
+    // Absolute sample time on the perf.now timeline (each coalesced event carries
+    // its own true timestamp); the server uses it to re-pace playout smoothly.
+    const t = typeof e.timeStamp === "number" ? e.timeStamp : performance.now();
+    out.push({ seq: ++seq, x, y, p: clamp(press, 0, 1), tx, ty, flags, buttons: e.buttons, t,
                _cx: e.clientX, _cy: e.clientY, _contact: contact });
   }
   return out;

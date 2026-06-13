@@ -178,6 +178,7 @@
           <div class="tile"><span class="k">Loss (jumps)</span><span class="v" id="tLoss">0.0<small>%</small></span><span class="sub" id="tLossSub">0 gaps/s</span></div>
           <div class="tile"><span class="k">Inj latency</span><span class="v" id="tLat">0.00<small>ms</small></span><span class="sub" id="tLatMax">max 0.00</span></div>
           <div class="tile"><span class="k">Arrival max</span><span class="v" id="tArr">0<small>ms</small></span><span class="sub">stall between pkts</span></div>
+          <div class="tile"><span class="k">Buffer</span><span class="v" id="tBuf">0<small>ms</small></span><span class="sub">jitter smoothing</span></div>
         </div>
         <div class="spark"><span class="k">Pkt/s</span><canvas id="spPkt"></canvas><span class="v" id="spPktV">0</span></div>
         <div class="spark"><span class="k">Lat ms</span><canvas id="spLat"></canvas><span class="v" id="spLatV">0.00</span></div>
@@ -258,7 +259,7 @@ function onMsg(ev) {
     if (m.settings) { settings = m.settings; applySettings(); }
     if (m.conn) renderConn(m.conn);
   } else if (m.t === "conn") { renderConn(m.conn); }
-  else if (m.t === "stats") { renderStats(m.stats); }
+  else if (m.t === "stats") { renderStats(m.stats, m.bufferMs); }
   else if (m.t === "settings") { settings = m.settings; applySettings(); }
   else if (m.t === "log") { addLog(m.level, m.msg, m.at); }
 }
@@ -283,8 +284,10 @@ function renderConn(c) {
   sgEl.innerHTML = (typeof sg === "number" ? Math.round(sg) : "—") + "<small>ms</small>";
   sgEl.className = "v" + (typeof sg === "number" && sg > 40 ? " warn" : "");
 }
-function renderStats(s) {
+function renderStats(s, bufferMs) {
   if (!s) return;
+  const buf = bufferMs || 0;
+  const bEl = $("tBuf"); bEl.innerHTML = Math.round(buf) + "<small>ms</small>"; bEl.className = "v" + (buf > 60 ? " warn" : buf > 0 ? " sig" : "");
   $("tPkt").innerHTML = Math.round(s.packetsPerSec) + "<small>/s</small>";
   $("tSamp").innerHTML = Math.round(s.samplesPerSec) + "<small>/s</small>";
   $("tInj").innerHTML = Math.round(s.injectedPerSec) + "<small>/s</small>";

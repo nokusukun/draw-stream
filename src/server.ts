@@ -8,7 +8,7 @@ import { Pipeline, DEFAULT_SETTINGS } from "./input/pipeline";
 import type { PipelineSettings } from "./input/pipeline";
 import { enumerateDisplays } from "./input/display";
 import type { DisplayInfo } from "./input/display";
-import { ensureDpiAware, isElevated } from "./win/ffi";
+import { ensureDpiAware, isElevated, raiseTimerResolution, restoreTimerResolution } from "./win/ffi";
 import { Stats } from "./stats";
 import type { StatsSnapshot } from "./stats";
 import { WebRtcSession } from "./net/webrtc";
@@ -34,6 +34,7 @@ export class DrawStreamServer {
   private controlClients = new Set<ServerWebSocket<WsData>>();
 
   private statsTimer: ReturnType<typeof setInterval> | null = null;
+  private drainTimer: ReturnType<typeof setInterval> | null = null;
   private tick = 0;
   private connState: ConnState = "new";
   private channelOpen = false;
@@ -58,6 +59,7 @@ export class DrawStreamServer {
       mode: cfg.mode,
       displayId: clampDisplayId(cfg.displayId, this.displays),
     });
+    this.pipeline.setJitter(cfg.jitter);
   }
 
   get elevated(): boolean {
@@ -111,11 +113,19 @@ export class DrawStreamServer {
     });
 
     this.statsTimer = setInterval(() => this.onStatsTick(), 1000);
+
+    // Raise timer resolution so the playout drain tick actually fires every few ms
+    // (default Windows granularity is ~15.6ms). Drain paces buffered samples out.
+    raiseTimerResolution();
+    this.drainTimer = setInterval(() => this.pipeline.drain(now()), 5);
   }
 
   async stop(): Promise<void> {
     if (this.statsTimer) clearInterval(this.statsTimer);
+    if (this.drainTimer) clearInterval(this.drainTimer);
     this.statsTimer = null;
+    this.drainTimer = null;
+    restoreTimerResolution();
     await this.teardownSession("server shutdown");
     this.backend.stop();
     this.server?.stop(true);
@@ -126,7 +136,10 @@ export class DrawStreamServer {
    *  and destroy the device immediately, without awaiting async session close. */
   disposeSync(): void {
     if (this.statsTimer) clearInterval(this.statsTimer);
+    if (this.drainTimer) clearInterval(this.drainTimer);
     this.statsTimer = null;
+    this.drainTimer = null;
+    restoreTimerResolution();
     try {
       this.pipeline.forceUp();
     } catch {
@@ -254,7 +267,7 @@ export class DrawStreamServer {
 
     const session = new WebRtcSession({
       now,
-      onInput: (samples, _tBase, receiptNow) => this.pipeline.onInput(samples, receiptNow),
+      onInput: (samples, tBase, receiptNow) => this.pipeline.onInput(samples, tBase, receiptNow),
       onState: (state) => this.setConnState(state),
       onChannelOpen: () => {
         this.channelOpen = true;
@@ -371,7 +384,7 @@ export class DrawStreamServer {
   private onStatsTick(): void {
     this.tick++;
     const snap = this.stats.snapshot();
-    this.broadcastControl({ t: "stats", stats: snap });
+    this.broadcastControl({ t: "stats", stats: snap, bufferMs: this.pipeline.getJitterMs() });
     if (this.cfg.debug && this.tick % 2 === 0) {
       this.logDebug(snap);
     }
@@ -385,7 +398,8 @@ export class DrawStreamServer {
         `lost/s=${s.lostPerSec.toFixed(0)} (${(s.lossRate * 100).toFixed(1)}%, ${s.gapEventsPerSec.toFixed(0)} gaps/s) ` +
         `dup/s=${s.droppedPerSec.toFixed(0)} ` +
         `injLat=${s.injectLatencyMs.toFixed(2)}ms ` +
-        `arrivalMax=${s.maxArrivalGapMs.toFixed(1)}ms`,
+        `arrivalMax=${s.maxArrivalGapMs.toFixed(1)}ms ` +
+        `buffer=${this.pipeline.getJitterMs().toFixed(0)}ms`,
     );
   }
 
@@ -417,6 +431,7 @@ export class DrawStreamServer {
         token: this.cfg.token,
         elevated: this.elevated,
         backend: this.backend.name,
+        jitter: this.cfg.jitter,
       },
       conn: this.connObject(),
       settings: this.pipeline.getSettings(),

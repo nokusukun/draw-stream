@@ -13,6 +13,9 @@ import type { Stats } from "../stats";
 
 export type MappingMode = "absolute" | "relative";
 export type PressureCurve = "linear" | "gamma";
+// Playout/jitter buffer depth: a fixed ms delay, 0/off for immediate injection,
+// or "auto" to size the buffer to the link's observed jitter.
+export type JitterSetting = number | "auto";
 
 export interface PipelineSettings {
   mode: MappingMode;
@@ -42,6 +45,14 @@ export class Pipeline {
   private curY: number;
 
   private lastArrival = -1; // ms of the previous datagram (for stall detection)
+
+  // ── Playout (jitter) buffer ───────────────────────────────────────────────
+  private jitter: JitterSetting = "auto";
+  private queue: { s: PenSample; clientT: number; recv: number }[] = [];
+  private clockOffset = 0; // serverTime ≈ clientT + clockOffset
+  private needBaseline = true; // re-anchor the playout clock after any drain-to-empty
+  private rollingGap = 0; // decaying max inter-arrival gap (ms), for auto sizing
+  private curTargetMs = 0; // last computed buffer depth (for stats/UI)
 
   constructor(
     private readonly backend: InputBackend,
@@ -93,18 +104,50 @@ export class Pipeline {
     this.lastSeq = -1;
     this.havePrev = false;
     this.lastArrival = -1;
+    this.queue.length = 0;
+    this.needBaseline = true;
+    this.clockOffset = 0;
+    this.rollingGap = 0;
+  }
+
+  setJitter(j: JitterSetting): void {
+    this.jitter = j;
+    this.queue.length = 0;
+    this.needBaseline = true;
+  }
+
+  /** Current buffer depth in ms (0 when smoothing is off). For stats/UI. */
+  getJitterMs(): number {
+    return this.jitterActive() ? this.curTargetMs || this.currentTargetMs() : 0;
+  }
+
+  private jitterActive(): boolean {
+    return this.jitter === "auto" || (typeof this.jitter === "number" && this.jitter > 0);
+  }
+
+  private currentTargetMs(): number {
+    if (this.jitter === "auto") {
+      const t = this.rollingGap * 1.2 + 4; // cover the worst recent gap + margin
+      return t < 6 ? 6 : t > 140 ? 140 : t;
+    }
+    return this.jitter as number;
   }
 
   /**
    * Process one decoded input datagram and inject. `receiptNow` is the server
    * monotonic time when the datagram arrived (for processing-latency stats).
    */
-  onInput(samples: InputSample[], receiptNow: number): void {
+  onInput(samples: InputSample[], tBase: number, receiptNow: number): void {
     this.stats.packet(samples.length);
-    // Stall detection: how long since the previous datagram arrived?
-    if (this.lastArrival >= 0) this.stats.arrival(receiptNow - this.lastArrival);
+    // Stall detection + auto-buffer sizing: how long since the previous datagram?
+    if (this.lastArrival >= 0) {
+      const gap = receiptNow - this.lastArrival;
+      this.stats.arrival(gap);
+      this.rollingGap = Math.max(gap, this.rollingGap * 0.997); // ~2s decaying max
+    }
     this.lastArrival = receiptNow;
 
+    const buffered = this.jitterActive();
     const out: PenSample[] = [];
     for (const s of samples) {
       // Drop anything not strictly newer than what we've already accepted.
@@ -122,13 +165,58 @@ export class Pipeline {
         this.onLoss?.(gap, receiptNow);
       }
       this.lastSeq = s.seq;
-      out.push(this.toPenSample(s));
+      const pen = this.toPenSample(s);
+      if (buffered) {
+        // tRel was written client-side as (sampleTime - tBase), so clientT is the
+        // sample's true timestamp on the client clock — used to re-pace playout.
+        this.queue.push({ s: pen, clientT: tBase + s.tRel, recv: receiptNow });
+      } else {
+        out.push(pen);
+      }
     }
-    if (out.length === 0) return;
+    if (out.length) {
+      const result = this.backend.inject(out);
+      this.stats.injected(result.injected, this.now() - receiptNow);
+    }
+  }
 
-    const result = this.backend.inject(out);
-    const latency = this.now() - receiptNow;
-    this.stats.injected(result.injected, latency);
+  /**
+   * Release buffered samples paced to the client's original cadence, delayed by
+   * the (adaptive) buffer depth. Called on a high-frequency tick. This turns a
+   * bursty ~100ms arrival pattern (iOS Wi-Fi power-save) into a smooth stroke
+   * instead of a periodic lurch. No-op when smoothing is off.
+   */
+  drain(now: number): void {
+    if (!this.jitterActive()) return;
+    if (this.queue.length === 0) {
+      this.needBaseline = true;
+      return;
+    }
+    const target = (this.curTargetMs = this.currentTargetMs());
+    if (this.needBaseline) {
+      // Anchor on the oldest queued sample: it plays out `target` ms from now, and
+      // newer samples follow at their captured cadence. This self-tunes the playout
+      // delay to whatever backlog the link's bursts create (so it stays paced, never
+      // re-dumping). Re-baselining on every drain-to-empty bounds clock drift.
+      this.clockOffset = now + target - this.queue[0].clientT;
+      this.needBaseline = false;
+    }
+    let out: PenSample[] | null = null;
+    let oldestRecv = 0;
+    while (this.queue.length && this.queue[0].clientT + this.clockOffset <= now) {
+      const e = this.queue.shift()!;
+      if (out === null) {
+        out = [];
+        oldestRecv = e.recv;
+      }
+      out.push(e.s);
+    }
+    if (out) {
+      const result = this.backend.inject(out);
+      this.stats.injected(result.injected, now - oldestRecv);
+    }
+    // Re-anchor after any pause so client/server clock drift can't accumulate.
+    if (this.queue.length === 0) this.needBaseline = true;
   }
 
   private toPenSample(s: InputSample): PenSample {
@@ -185,6 +273,8 @@ export class Pipeline {
   }
 
   forceUp(): void {
+    this.queue.length = 0; // never replay stale buffered motion after a release
+    this.needBaseline = true;
     this.backend.forceUp();
   }
 }

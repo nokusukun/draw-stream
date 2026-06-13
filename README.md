@@ -86,6 +86,7 @@ dashboard is plain HTML, so it also opens in any browser at
 | `--token <str>` | random | Override the session token (otherwise a random one is generated each run). |
 | `--debug` | off | Log packet rate, drop rate, and injection latency every 2s. |
 | `--raw-coords` | off | Disable the virtual-desktop-origin coordinate offset (see Multi-monitor). |
+| `--jitter <auto\|off\|ms>` | `auto` | Playout buffer that paces injection to smooth network bursts. `auto` sizes it to the link's jitter; `off` injects immediately (lowest latency); a number sets a fixed depth in ms. See Smoothness. |
 | `--https` | off | Serve TLS. Requires `--cert <path>` and `--key <path>` (see HTTPS note). |
 
 Example:
@@ -120,6 +121,20 @@ recovered by the next one, so isolated Wi-Fi packet loss doesn't make the pen ju
 Only two consecutive losses produce a visible gap. In a 12%-packet-loss test this
 cut the visible loss rate from ~7.8% to ~0.9%. The cost is a few extra bytes per
 datagram (the deduped copies show up as `dup/s` in `--debug`, not as loss).
+
+**Smoothness (playout buffer).** iOS Wi-Fi power-save delivers evenly-sent packets in
+~100ms bursts (the radio parks between beacons). Injecting a burst instantly makes the
+pen lurch. The server runs a small **playout buffer**: each sample carries its client
+timestamp, and a high-frequency drain tick (with the Windows timer resolution raised
+to 1ms) releases samples paced to their original cadence, delayed by the buffer depth.
+A ~100ms arrival burst becomes a steady ~one-sample-per-few-ms stroke. `--jitter auto`
+(default) sizes the buffer to the link's measured jitter: ~10-16ms on a clean LAN
+(negligible latency), growing only as the link demands. `--jitter off` injects
+immediately (lowest latency, but bursts lurch); `--jitter <ms>` pins a fixed depth.
+The current depth is shown as `buffer=` in `--debug` and the dashboard's *Buffer* tile.
+Note: a buffer can only smooth bursts up to its own depth, so a 100ms-bursty link needs
+~100ms of buffer (and thus latency) to fully smooth; fixing the link (below) lets `auto`
+stay small and keeps latency low.
 
 ### Windows pen injection
 
@@ -295,15 +310,17 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
   wrong, try `--raw-coords` (see *Multi-monitor* above).
 - **Stuck pen after a drop.** It shouldn't happen (the server forces `UP` on every
   disconnect), but the dashboard's **Release pen** button forces a clean lift.
-- **The pen "jumps" periodically (every ~300ms).** That's packet loss on the Wi-Fi
-  link — classic iOS Wi-Fi power-save / DTIM buffering, where the radio parks between
-  beacons and traffic flushes in bursts. The server side is not at fault (a localhost
-  loopback shows zero loss). Run with `--debug` and watch the `[gap]` lines and
-  `lost/s`: if you see periodic gaps, it's the link. The built-in datagram redundancy
-  already recovers single drops; to reduce it further, keep the iPad on **5GHz**, near
-  the access point, **plugged in**, with **Low Power Mode off**, and avoid a congested
-  channel. `arrivalMax` in `--debug` (and the dashboard's *Arrival max* tile) shows the
-  largest stall between packets; large values point at the link, not the server.
+- **The pen "jumps" / lurches periodically (every ~100-300ms).** iOS Wi-Fi power-save
+  delivers packets in bursts (the radio parks between beacons). It's the link, not the
+  server: a localhost loopback stays at ~10ms `arrivalMax` with `lost/s=0`, and the
+  client's reported send gap stays ~8ms while the server's `arrivalMax` spikes to
+  ~100ms — that split proves the network is bunching, not either runtime. The default
+  `--jitter auto` playout buffer absorbs this by pacing injection (watch `buffer=` grow
+  in `--debug`); the tradeoff is added latency equal to the buffer depth. To keep that
+  latency low, fix the link: keep the iPad on **5GHz**, near the access point,
+  **plugged in**, with **Low Power Mode off**, on an uncongested channel, and lower the
+  router's **DTIM/beacon interval** if it's exposed. For absolute-lowest latency at the
+  cost of smoothness, use `--jitter off`.
 
 Run with `--debug` to watch packet rate, loss/gap timing, `dup/s`, injection latency,
 and the max inter-packet arrival stall.
@@ -337,9 +354,11 @@ electrobun.config.ts
 
 ## Acceptance criteria — verified on this machine
 
-- ✅ Scan QR → drawing with the Pencil moves the Windows pen pointer; measured
-  **injection latency ~0.07–0.26 ms** server-side, **WebRTC RTT ~0.7–1.2 ms** on
-  loopback (well under the 30 ms LAN budget).
+- ✅ Scan QR → drawing with the Pencil moves the Windows pen pointer; raw FFI
+  **injection ~0.06 ms**, **WebRTC RTT ~0.7–1.2 ms** on loopback. With `--jitter off`
+  the added latency stays well under the 30 ms LAN budget; the default `--jitter auto`
+  playout buffer trades a small, link-sized delay (~10-16 ms on a clean LAN) for a
+  smooth, non-lurching stroke under Wi-Fi jitter.
 - ✅ Pressure (0–1024) and tilt (−90..90) are delivered as real pen input.
 - ✅ Pen down/up reliable; a clean `UP` is forced on every disconnect (no stuck
   contact).

@@ -53,7 +53,43 @@ try {
   shell32 = null; // non-fatal; only used for an informational elevation hint
 }
 
+// winmm.timeBeginPeriod raises the system timer resolution so setInterval can
+// fire at a few ms (default Windows granularity is ~15.6ms). Used by the playout
+// drain tick. Best-effort.
+let winmm: { timeBeginPeriod: (ms: number) => number; timeEndPeriod: (ms: number) => number } | null = null;
+try {
+  winmm = dlopen(`winmm.${suffix}`, {
+    timeBeginPeriod: { args: [FFIType.u32], returns: FFIType.u32 },
+    timeEndPeriod: { args: [FFIType.u32], returns: FFIType.u32 },
+  }).symbols;
+} catch {
+  winmm = null;
+}
+let timerRaised = false;
+
 export const Win = { user32, kernel32, shell32 };
+
+export function raiseTimerResolution(): void {
+  try {
+    if (winmm && !timerRaised) {
+      winmm.timeBeginPeriod(1);
+      timerRaised = true;
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function restoreTimerResolution(): void {
+  try {
+    if (winmm && timerRaised) {
+      winmm.timeEndPeriod(1);
+      timerRaised = false;
+    }
+  } catch {
+    /* ignore */
+  }
+}
 
 export function getLastError(): number {
   return kernel32.GetLastError();
