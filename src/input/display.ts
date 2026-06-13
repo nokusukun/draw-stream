@@ -98,7 +98,7 @@ export function enumerateDisplays(): DisplayInfo[] {
       width: r.right - r.left,
       height: r.bottom - r.top,
       primary,
-      label: `Display ${i + 1}${primary ? " (primary)" : ""} · ${r.right - r.left}×${r.bottom - r.top}`,
+      label: `Display ${i + 1} (${[primary ? "primary" : null, `${r.right - r.left}×${r.bottom - r.top}`].filter(Boolean).join(", ")})`,
     };
   });
 }

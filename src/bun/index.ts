@@ -96,7 +96,7 @@ if (!ok) {
 }
 
 const win = new BrowserWindow({
-  title: "draw-stream · control",
+  title: "draw-stream control",
   url: `http://127.0.0.1:${PORT}/dashboard?token=${TOKEN}`,
   frame: { x: 96, y: 96, width: 560, height: 824 },
   titleBarStyle: "default",

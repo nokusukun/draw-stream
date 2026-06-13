@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="color-scheme" content="dark" />
-<title>draw-stream · capture</title>
+<title>draw-stream capture</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2314171a'/%3E%3Ccircle cx='8' cy='8' r='3' fill='%2350f08a'/%3E%3C/svg%3E" />
 <style>
   :root {
@@ -28,8 +28,8 @@
     --danger: oklch(0.66 0.18 25);
     --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
     --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --r: 10px;
-    --r-sm: 7px;
+    --r: 0px;
+    --r-sm: 0px;
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
@@ -75,12 +75,12 @@
   }
   .pill {
     display: inline-flex; align-items: center; gap: 9px;
-    padding: 8px 13px; border: 1px solid var(--line); border-radius: 999px;
+    padding: 8px 13px; border: 1px solid var(--line); border-radius: 0;
     background: var(--surface); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
     font-size: 12px; letter-spacing: 0.10em; text-transform: uppercase; color: var(--ink-dim);
     width: max-content;
   }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-mute); flex: none; box-shadow: 0 0 0 0 transparent; }
+  .dot { width: 8px; height: 8px; border-radius: 0; background: var(--ink-mute); flex: none; box-shadow: 0 0 0 0 transparent; }
   .pill[data-state="connecting"] .dot { background: var(--warn); animation: pulse 1.1s var(--ease) infinite; }
   .pill[data-state="streaming"] .dot { background: var(--signal); box-shadow: 0 0 10px 1px var(--signal); }
   .pill[data-state="failed"] .dot { background: var(--danger); }
@@ -110,8 +110,8 @@
   }
   .meter { display: grid; grid-template-columns: 46px 1fr 54px; align-items: center; gap: 10px; }
   .meter .k { font-size: 9.5px; letter-spacing: 0.14em; color: var(--ink-mute); text-transform: uppercase; }
-  .meter .track { height: 5px; border-radius: 3px; background: oklch(0.42 0.03 155 / 0.22); overflow: hidden; }
-  .meter .fill { height: 100%; width: 0%; border-radius: 3px; background: var(--signal); box-shadow: 0 0 8px oklch(0.86 0.205 152 / 0.6); transition: width 70ms linear; }
+  .meter .track { height: 5px; border-radius: 0; background: oklch(0.42 0.03 155 / 0.22); overflow: hidden; }
+  .meter .fill { height: 100%; width: 0%; border-radius: 0; background: var(--signal); box-shadow: 0 0 8px oklch(0.86 0.205 152 / 0.6); transition: width 70ms linear; }
   .meter .val { font-size: 12px; color: var(--ink-dim); text-align: right; font-variant-numeric: tabular-nums; }
 
   /* ── Settings drawer (right, thumb tab) ──────────────────────────── */
@@ -136,14 +136,14 @@
   .tab .lbl { position: absolute; font-size: 9px; letter-spacing: 0.2em; bottom: 9px; writing-mode: vertical-rl; text-transform: uppercase; color: var(--ink-mute); }
 
   .drawer h2 { font-family: var(--sans); font-size: 13px; font-weight: 600; letter-spacing: 0.04em; color: var(--ink); display: flex; align-items: center; gap: 8px; }
-  .drawer h2::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--signal); box-shadow: 0 0 7px var(--signal); }
+  .drawer h2 { gap: 0; }
   .field { display: flex; flex-direction: column; gap: 8px; }
   .field > label { font-size: 10px; letter-spacing: 0.13em; text-transform: uppercase; color: var(--ink-mute); }
 
   .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 3px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm); }
   .seg button {
     font-family: var(--mono); font-size: 12px; letter-spacing: 0.04em; color: var(--ink-dim);
-    background: transparent; border: none; border-radius: 5px; padding: 9px 6px; cursor: pointer;
+    background: transparent; border: none; border-radius: 0; padding: 9px 6px; cursor: pointer;
     min-height: 40px; transition: background 140ms var(--ease), color 140ms var(--ease);
   }
   .seg button[aria-pressed="true"] { background: oklch(0.86 0.205 152 / 0.16); color: var(--signal); box-shadow: inset 0 0 0 1px oklch(0.86 0.205 152 / 0.35); }
@@ -156,8 +156,8 @@
     background-repeat: no-repeat; background-position: right 12px center;
   }
   input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; background: transparent; cursor: pointer; }
-  input[type="range"]::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, var(--signal) var(--p,40%), oklch(0.42 0.03 155 / 0.22) var(--p,40%)); }
-  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); border: 4px solid oklch(0.16 0.006 160); box-shadow: 0 0 0 1px var(--signal), 0 0 10px oklch(0.86 0.205 152 / 0.5); margin-top: -8.5px; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 5px; border-radius: 0; background: linear-gradient(to right, var(--signal) var(--p,40%), oklch(0.42 0.03 155 / 0.22) var(--p,40%)); }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 22px; border-radius: 0; background: var(--ink); border: 4px solid oklch(0.16 0.006 160); box-shadow: 0 0 0 1px var(--signal), 0 0 10px oklch(0.86 0.205 152 / 0.5); margin-top: -8.5px; }
   .rowval { display: flex; justify-content: space-between; align-items: baseline; }
   .rowval .num { font-size: 13px; color: var(--signal); font-variant-numeric: tabular-nums; }
   .hide { display: none !important; }
@@ -175,7 +175,7 @@
   .card { max-width: 380px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
   .card .mark { font-family: var(--sans); font-size: 15px; font-weight: 600; letter-spacing: 0.02em; color: var(--ink); }
   .card .sub { font-size: 12.5px; line-height: 1.6; color: var(--ink-dim); }
-  .card .spin { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--signal); animation: spin 0.9s linear infinite; }
+  .card .spin { width: 26px; height: 26px; border-radius: 0; border: 2px solid var(--line); border-top-color: var(--signal); animation: spin 0.9s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .card.err .mark { color: var(--danger); }
 
@@ -557,8 +557,9 @@ function frame() {
     cctx.moveTo(x, y - 13); cctx.lineTo(x, y - 4);
     cctx.moveTo(x, y + 4); cctx.lineTo(x, y + 13);
     cctx.stroke();
-    cctx.beginPath(); cctx.arc(x, y, contact ? 3 : 5, 0, Math.PI * 2);
-    if (contact) { cctx.fillStyle = "oklch(0.92 0.21 152)"; cctx.fill(); } else cctx.stroke();
+    const r = contact ? 3 : 5; // square marker instead of a dot
+    if (contact) { cctx.fillStyle = "oklch(0.92 0.21 152)"; cctx.fillRect(x - r, y - r, r * 2, r * 2); }
+    else cctx.strokeRect(x - r, y - r, r * 2, r * 2);
   }
   requestAnimationFrame(frame);
 }

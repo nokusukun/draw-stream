@@ -37,20 +37,27 @@ System stacks only (no webfonts: offline LAN, zero build, instant load).
 - Fixed rem scale (product, not fluid): 11px labels / 12–13px body / 15px values / 18–22px titles. Weight + the mono/sans split carry hierarchy, not size jumps.
 - Uppercase tracked labels are allowed here as instrument nomenclature (≤2 words, mono), not as section eyebrows.
 
+## Shape
+Strictly rectilinear: every corner is square (`--r: 0`, `--r-sm: 0`; no pills, no
+rounded controls, no rounded slider thumbs). No decorative round dots anywhere,
+section headers carry no bullet marker, and state indicators are small filled
+**squares**, not circles. The look is sharp instrument panel, not soft app card.
+
 ## Motion
 State-reporting only, 120–220ms, ease-out. The phosphor trail decays via canvas
-`destination-out` (a material, not a CSS animation). The connection dot pulses
-only while connecting. Reduced-motion: trail persists without decay shimmer, dot
-goes static, panels cross-fade instead of slide.
+`destination-out` (a material, not a CSS animation). The square connection
+indicator pulses only while connecting; the loader is a rotating square. Reduced-
+motion: trail persists without decay shimmer, indicator goes static, panels
+cross-fade instead of slide.
 
 ## Components
 - **HUD readout**: mono label + value + unit, hairline-separated. The core unit.
-- **Segmented control**: 2 options, raised track, signal fill on active.
-- **Meter**: thin track (`--signal-deep`) + signal fill, optional numeric tail.
+- **Segmented control**: 2 options, square raised track, signal fill on active.
+- **Meter**: thin square track (`--signal-deep`) + signal fill, optional numeric tail.
 - **Sparkline**: tiny canvas, signal stroke on transparent, for rate/latency history.
 - **Drawer/sheet** (iPad): edge-docked settings, thumb-reachable tab handle.
-- **Status pill**: dot + state word; color = `--ink-mute` (idle) → `--warn`
-  (connecting) → `--signal` (streaming) → `--danger` (failed).
+- **Status indicator**: a small square + state word; color = `--ink-mute` (idle) →
+  `--warn` (connecting) → `--signal` (streaming) → `--danger` (failed).
 
 ## Layout
 - **client.html**: full-viewport capture canvas = the ink preview. Graticule
