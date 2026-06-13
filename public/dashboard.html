@@ -206,6 +206,14 @@
           <div class="rowval"><label for="gamma">Gamma</label><span class="num" id="gammaNum">1.8</span></div>
           <input type="range" id="gamma" min="0.4" max="3" step="0.1" value="1.8" aria-label="Pressure gamma" />
         </div>
+        <div class="field">
+          <label>Smoothing</label>
+          <div class="seg" id="segSmooth" role="group" aria-label="Smoothing"><button data-v="off" aria-pressed="false">Off</button><button data-v="auto" aria-pressed="true">Auto</button><button data-v="fixed" aria-pressed="false">Fixed</button></div>
+        </div>
+        <div class="field hide" id="bufferField">
+          <div class="rowval"><label for="buffer">Buffer</label><span class="num" id="bufferNum">60 ms</span></div>
+          <input type="range" id="buffer" min="10" max="150" step="5" value="60" aria-label="Buffer depth in ms" />
+        </div>
       </section>
 
       <section class="panel">
@@ -228,7 +236,9 @@
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const token = new URLSearchParams(location.search).get("token");
-let settings = { mode: "absolute", displayId: 0, relativeSpeed: 1.5, pressureCurve: "linear", pressureGamma: 1.8 };
+let settings = { mode: "absolute", displayId: 0, relativeSpeed: 1.5, pressureCurve: "linear", pressureGamma: 1.8, jitter: "auto" };
+let lastFixedMs = 60;
+const smoothMode = () => { const j = settings.jitter; return j === "auto" ? "auto" : typeof j === "number" && j > 0 ? "fixed" : "off"; };
 let displays = [];
 
 if (token) $("qr").src = `/qr.svg?token=${encodeURIComponent(token)}`;
@@ -346,6 +356,11 @@ function applySettings() {
   $("speedField").classList.toggle("hide", settings.mode !== "relative");
   $("gammaField").classList.toggle("hide", settings.pressureCurve !== "gamma");
   if ($("display").options.length) $("display").value = String(settings.displayId);
+  const sm = smoothMode();
+  if (typeof settings.jitter === "number" && settings.jitter > 0) lastFixedMs = settings.jitter;
+  segSet("segSmooth", sm);
+  $("bufferField").classList.toggle("hide", sm !== "fixed");
+  $("buffer").value = lastFixedMs; $("bufferNum").textContent = lastFixedMs + " ms"; rangeFill($("buffer"));
 }
 function segSet(id, v) { for (const b of $(id).children) b.setAttribute("aria-pressed", String(b.dataset.v === v)); }
 function rangeFill(el) { const a = +el.min, b = +el.max, v = +el.value; el.style.setProperty("--p", ((v - a) / (b - a) * 100) + "%"); }
@@ -356,6 +371,8 @@ $("segCurve").addEventListener("click", (e) => { const b = e.target.closest("but
 $("speed").addEventListener("input", (e) => { $("speedNum").textContent = (+e.target.value).toFixed(1) + "×"; rangeFill(e.target); setS({ relativeSpeed: +e.target.value }); });
 $("gamma").addEventListener("input", (e) => { $("gammaNum").textContent = (+e.target.value).toFixed(1); rangeFill(e.target); setS({ pressureGamma: +e.target.value }); });
 $("display").addEventListener("change", (e) => setS({ displayId: +e.target.value }));
+$("segSmooth").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setS({ jitter: b.dataset.v === "auto" ? "auto" : b.dataset.v === "fixed" ? lastFixedMs : 0 }); });
+$("buffer").addEventListener("input", (e) => { lastFixedMs = +e.target.value; $("bufferNum").textContent = lastFixedMs + " ms"; rangeFill(e.target); setS({ jitter: lastFixedMs }); });
 $("forceUp").addEventListener("click", () => send({ t: "forceUp" }));
 $("refresh").addEventListener("click", () => send({ t: "refreshDisplays" }));
 

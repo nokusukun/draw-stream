@@ -243,6 +243,20 @@
       <input type="range" id="gamma" min="0.4" max="3" step="0.1" value="1.8" aria-label="Pressure gamma" />
     </div>
 
+    <div class="field">
+      <label>Smoothing</label>
+      <div class="seg" id="segSmooth" role="group" aria-label="Smoothing">
+        <button data-v="off" aria-pressed="false">Off</button>
+        <button data-v="auto" aria-pressed="true">Auto</button>
+        <button data-v="fixed" aria-pressed="false">Fixed</button>
+      </div>
+    </div>
+
+    <div class="field hide" id="bufferField">
+      <div class="rowval"><label for="buffer">Buffer</label><span class="num" id="bufferNum">60 ms</span></div>
+      <input type="range" id="buffer" min="10" max="150" step="5" value="60" aria-label="Buffer depth in ms" />
+    </div>
+
     <div class="foot">
       <b>How it maps</b><br />
       The whole screen is the target display in absolute mode. Rest your palm:
@@ -585,8 +599,14 @@ setInterval(() => {
 
 // ── Settings UI ───────────────────────────────────────────────────────────────
 function loadSettings() {
-  const d = { mode: "absolute", displayId: 0, relativeSpeed: 1.5, pressureCurve: "linear", pressureGamma: 1.8 };
+  const d = { mode: "absolute", displayId: 0, relativeSpeed: 1.5, pressureCurve: "linear", pressureGamma: 1.8, jitter: "auto" };
   try { return { ...d, ...JSON.parse(localStorage.getItem("draw-stream.settings") || "{}") }; } catch { return d; }
+}
+// Remember the last Fixed-mode buffer ms so toggling Auto/Off and back keeps it.
+let lastFixedMs = typeof settings.jitter === "number" && settings.jitter > 0 ? settings.jitter : 60;
+function smoothMode() {
+  const j = settings.jitter;
+  return j === "auto" ? "auto" : typeof j === "number" && j > 0 ? "fixed" : "off";
 }
 function saveSettings() { try { localStorage.setItem("draw-stream.settings", JSON.stringify(settings)); } catch {} }
 function pushSettings(save = true) {
@@ -611,6 +631,11 @@ function applySettingsToUi() {
   $("gammaField").classList.toggle("hide", settings.pressureCurve !== "gamma");
   $("roMap").textContent = settings.mode === "relative" ? "rel" : "abs";
   if ($("display").options.length) $("display").value = String(settings.displayId);
+  const sm = smoothMode();
+  segSet("segSmooth", sm);
+  $("bufferField").classList.toggle("hide", sm !== "fixed");
+  const ms = typeof settings.jitter === "number" && settings.jitter > 0 ? settings.jitter : lastFixedMs;
+  $("buffer").value = ms; $("bufferNum").textContent = ms + " ms"; setRangeFill($("buffer"));
 }
 function segSet(id, val) {
   for (const b of $(id).children) b.setAttribute("aria-pressed", String(b.dataset.v === val));
@@ -625,6 +650,8 @@ $("segCurve").addEventListener("click", (e) => { const b = e.target.closest("but
 $("speed").addEventListener("input", (e) => { settings.relativeSpeed = +e.target.value; $("speedNum").textContent = settings.relativeSpeed.toFixed(1) + "×"; setRangeFill(e.target); pushSettings(); });
 $("gamma").addEventListener("input", (e) => { settings.pressureGamma = +e.target.value; $("gammaNum").textContent = settings.pressureGamma.toFixed(1); setRangeFill(e.target); pushSettings(); });
 $("display").addEventListener("change", (e) => { settings.displayId = +e.target.value; $("footHost").textContent = displays.find(d => d.id === settings.displayId)?.label || ""; pushSettings(); });
+$("segSmooth").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; settings.jitter = b.dataset.v === "auto" ? "auto" : b.dataset.v === "fixed" ? lastFixedMs : 0; applySettingsToUi(); pushSettings(); });
+$("buffer").addEventListener("input", (e) => { lastFixedMs = +e.target.value; settings.jitter = lastFixedMs; $("bufferNum").textContent = lastFixedMs + " ms"; setRangeFill(e.target); pushSettings(); });
 
 const drawer = $("drawer");
 $("tab").addEventListener("click", () => drawer.classList.toggle("open"));

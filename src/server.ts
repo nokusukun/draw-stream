@@ -262,7 +262,7 @@ export class DrawStreamServer {
     this.sendSignal(ws, {
       t: "welcome",
       displays: this.displays,
-      settings: this.pipeline.getSettings(),
+      settings: this.settingsPayload(),
     } as any);
 
     const session = new WebRtcSession({
@@ -362,7 +362,12 @@ export class DrawStreamServer {
     }
   }
 
-  private applySettings(partial: Partial<PipelineSettings>): void {
+  /** Full settings snapshot sent over the wire (mapping settings + jitter). */
+  private settingsPayload() {
+    return { ...this.pipeline.getSettings(), jitter: this.pipeline.getJitter() };
+  }
+
+  private applySettings(partial: Record<string, unknown>): void {
     const clean: Partial<PipelineSettings> = {};
     if (partial.mode === "absolute" || partial.mode === "relative") clean.mode = partial.mode;
     if (typeof partial.displayId === "number")
@@ -373,8 +378,14 @@ export class DrawStreamServer {
       clean.pressureCurve = partial.pressureCurve;
     if (typeof partial.pressureGamma === "number")
       clean.pressureGamma = clamp(partial.pressureGamma, 0.2, 5);
-    const settings = this.pipeline.setSettings(clean);
-    // Echo to everyone so the iPad panel and dashboard stay in sync.
+    this.pipeline.setSettings(clean);
+    // Jitter / smoothing (separate from mapping): "auto" | "off"/0 | fixed ms.
+    if (partial.jitter === "auto") this.pipeline.setJitter("auto");
+    else if (partial.jitter === "off") this.pipeline.setJitter(0);
+    else if (typeof partial.jitter === "number" && isFinite(partial.jitter))
+      this.pipeline.setJitter(clamp(partial.jitter, 0, 300));
+    // Echo the full settings to everyone so the iPad panel and dashboard stay in sync.
+    const settings = this.settingsPayload();
     this.broadcastControl({ t: "settings", settings });
     if (this.signalWs) this.sendSignal(this.signalWs, { t: "settings", settings } as any);
   }
@@ -431,10 +442,9 @@ export class DrawStreamServer {
         token: this.cfg.token,
         elevated: this.elevated,
         backend: this.backend.name,
-        jitter: this.cfg.jitter,
       },
       conn: this.connObject(),
-      settings: this.pipeline.getSettings(),
+      settings: this.settingsPayload(),
       displays: this.displays,
     };
   }

@@ -116,6 +116,11 @@ export class Pipeline {
     this.needBaseline = true;
   }
 
+  /** The configured jitter setting ("auto" | 0=off | fixed ms), for UI sync. */
+  getJitter(): JitterSetting {
+    return this.jitter;
+  }
+
   /** Current buffer depth in ms (0 when smoothing is off). For stats/UI. */
   getJitterMs(): number {
     return this.jitterActive() ? this.curTargetMs || this.currentTargetMs() : 0;

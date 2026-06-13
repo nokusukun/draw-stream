@@ -131,7 +131,10 @@ A ~100ms arrival burst becomes a steady ~one-sample-per-few-ms stroke. `--jitter
 (default) sizes the buffer to the link's measured jitter: ~10-16ms on a clean LAN
 (negligible latency), growing only as the link demands. `--jitter off` injects
 immediately (lowest latency, but bursts lurch); `--jitter <ms>` pins a fixed depth.
-The current depth is shown as `buffer=` in `--debug` and the dashboard's *Buffer* tile.
+The `--jitter` flag only sets the startup value: smoothing is also adjustable **live**
+from the iPad client and the dashboard (a **Smoothing** control: Off / Auto / Fixed,
+with a Buffer-ms slider in Fixed mode), and the change syncs to both. The current depth
+is shown as `buffer=` in `--debug` and the dashboard's *Buffer* tile.
 Note: a buffer can only smooth bursts up to its own depth, so a 100ms-bursty link needs
 ~100ms of buffer (and thus latency) to fully smooth; fixing the link (below) lets `auto`
 stay small and keeps latency low.
